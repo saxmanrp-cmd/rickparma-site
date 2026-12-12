@@ -1679,6 +1679,11 @@
       params.append('phone', data.phone || '');
       params.append('event_date', data.event_date || '');
       params.append('event_type', data.event_type || '');
+      params.append('start_time', data.start_time || '');
+      params.append('end_time', data.end_time || '');
+      params.append('city', data.city || '');
+      params.append('state', data.state || '');
+      params.append('performance_type', data.performance_type || '');
       params.append('venue_address', data.venue_address || '');
       fetch(TWILIO_URL, { method: 'POST', mode: 'no-cors', body: params }).catch(function(){});
               }
