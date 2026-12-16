@@ -726,27 +726,66 @@ async function createIntegrationIntent(request, env) {
 // invoice-creator.html itself uses: GET returns { record: { invoices } },
 // PUT takes { invoices }.
 async function syncBookingInvoice(request, env) {
-    const body = await request.json().catch(() => ({}));
-    const invoice = body && typeof body.invoice === "object" ? body.invoice : null;
-    if (!invoice) return corsJson({ error: "Missing invoice payload." }, 400);
-    if (!invoice.id) invoice.id = "inv_" + Date.now();
-    invoice.lineItems = Array.isArray(invoice.lineItems) ? invoice.lineItems : [];
-    invoice.payments = Array.isArray(invoice.payments) ? invoice.payments : [];
+  const body = await request.json().catch(() => ({}));
+  const invoice = body && typeof body.invoice === "object" && !Array.isArray(body.invoice) ? body.invoice : null;
+  if (!invoice) return corsJson({ error: "Missing invoice payload." }, 400);
 
-    const res = await fetch(`${PROXY_BASE}/invoices`);
-    const data = await res.json();
-    const invoices = (data && data.record && data.record.invoices) || [];
-    invoices.push(invoice);
+  const name = safeString(invoice.clientName, 100);
+  const email = safeString(invoice.clientEmail, 200);
+  const clientPhone = safeString(invoice.clientPhone, 40);
+  if (!name || (!email && !clientPhone)) {
+    return corsJson({ error: "A name and an email address or phone number are required." }, 400);
+  }
+  invoice.clientName = name;
+  invoice.clientEmail = email || "";
+  invoice.clientPhone = clientPhone || "";
+  if (!invoice.id) invoice.id = "inv_" + Date.now();
+  invoice.lineItems = Array.isArray(invoice.lineItems) ? invoice.lineItems : [];
+  invoice.payments = Array.isArray(invoice.payments) ? invoice.payments : [];
 
-    await fetch(`${PROXY_BASE}/invoices`, {
-          method: "PUT",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ invoices })
+  const res = await fetch(`${PROXY_BASE}/invoices`);
+  if (!res.ok) return corsJson({ error: "Could not load booking records." }, 503);
+  const data = await res.json();
+  if (!Array.isArray(data?.record?.invoices)) {
+    return corsJson({ error: "Booking records are unavailable." }, 503);
+  }
+  const invoices = data.record.invoices;
+  invoices.push(invoice);
+
+  const saved = await fetch(`${PROXY_BASE}/invoices`, {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ invoices })
+  });
+  if (!saved.ok) return corsJson({ error: "Could not save booking inquiry." }, 503);
+
+  // A notification is only attempted after the inquiry was saved successfully.
+  let notificationFailed = false;
+  try {
+    if (!env.SMS_BLAST_ADMIN_TOKEN || !env.TIP_NOTIFICATION_PHONE) throw new Error("Booking SMS is not configured");
+    const phoneDigits = String(env.TIP_NOTIFICATION_PHONE).replace(/\D/g, "");
+    const phone = phoneDigits.length === 10 ? `+1${phoneDigits}` : `+${phoneDigits}`;
+    const message = [
+      `New booking inquiry: ${name}`,
+      `Date: ${safeString(invoice.eventDate, 30) || "not provided"}`,
+      `Time: ${[safeString(invoice.timeStart, 10), safeString(invoice.timeEnd, 10)].filter(Boolean).join("–") || "not provided"}`,
+      `Event: ${safeString(invoice.eventType, 80) || "not provided"}`,
+      `Contact: ${[email, clientPhone].filter(Boolean).join(", ")}`,
+      `Location: ${[safeString(invoice.addrCity, 80), safeString(invoice.addrState, 40)].filter(Boolean).join(", ") || "not provided"}`
+    ].join("\n");
+    const sms = await fetch(`${SMS_BLAST_URL}/api/conversations/reply`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "X-Admin-Token": env.SMS_BLAST_ADMIN_TOKEN },
+      body: JSON.stringify({ phone, message })
     });
+    if (!sms.ok) throw new Error(`Booking SMS failed: ${sms.status}`);
+  } catch (error) {
+    console.error("Booking SMS error", invoice.id, error);
+    notificationFailed = true;
+  }
 
-    return corsJson({ ok: true, id: invoice.id });
+  return corsJson({ ok: true, id: invoice.id, notificationFailed });
 }
-
 
 // Called directly from invoice-creator.html's browser JS (a different origin),
 // so it's public + CORS-open — but safe, because the amount charged is looked
