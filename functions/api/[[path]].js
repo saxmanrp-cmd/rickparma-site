@@ -731,9 +731,9 @@ async function syncBookingInvoice(request, env) {
     if (!invoice) return corsJson({ error: "Missing invoice payload." }, 400);
     // Public booking requests must contain an actual person and a way to reply.
     // A direct POST can bypass the browser's required name field.
-    const name = safeString(invoice.clientName, 120).trim();
-    const email = safeString(invoice.clientEmail, 200).trim();
-    const phone = safeString(invoice.clientPhone, 40).trim();
+    const name = (safeString(invoice.clientName, 120) || '');
+    const email = (safeString(invoice.clientEmail, 200) || '');
+    const phone = (safeString(invoice.clientPhone, 40) || '');
     if (name.length < 2 || (!email && !phone)) {
       return corsJson({ error: "Please enter your name and email or phone number." }, 400);
     }
