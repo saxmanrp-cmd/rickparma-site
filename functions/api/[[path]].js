@@ -738,11 +738,47 @@ async function syncBookingInvoice(request, env) {
     const invoices = (data && data.record && data.record.invoices) || [];
     invoices.push(invoice);
 
-    await fetch(`${PROXY_BASE}/invoices`, {
+    const saved = await fetch(`${PROXY_BASE}/invoices`, {
           method: "PUT",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ invoices })
     });
+    if (!saved.ok) return corsJson({ error: "Could not save the booking inquiry." }, 502);
+
+    // Send the alert from the saved inquiry, so the text reflects all form fields
+    // and a failed save cannot produce a misleading booking notification.
+    const fields = [
+      ["Name", invoice.clientName], ["Email", invoice.clientEmail],
+      ["Phone", invoice.clientPhone], ["Event", invoice.eventName],
+      ["Venue", invoice.venueName], ["Street address", invoice.addrStreet],
+      ["Unit / suite", invoice.addrUnit], ["City", invoice.addrCity],
+      ["State", invoice.addrState], ["Zip", invoice.addrZip],
+      ["Performance", invoice.perfType], ["Date", invoice.eventDate],
+      ["Start time", invoice.timeStart], ["End time", invoice.timeEnd],
+      ["Event type", invoice.eventType], ["Venue type", invoice.venueType],
+      ["Guests", invoice.guests],
+    ];
+    // bookingNotes contains the remaining selections: sound, multiple areas,
+    // concessions, and referral source.
+    const details = String(invoice.bookingNotes || '').split(' | ');
+    const message = ['New website booking', ...fields
+      .filter(([, value]) => String(value || '').trim())
+      .map(([label, value]) => `${label}: ${String(value).trim()}`),
+      ...details.filter(Boolean)].join('\n');
+    if (env.SMS_BLAST_ADMIN_TOKEN && env.TIP_NOTIFICATION_PHONE) {
+      try {
+        const sms = await fetch(`${SMS_BLAST_URL}/api/conversations/reply`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'X-Admin-Token': env.SMS_BLAST_ADMIN_TOKEN },
+          body: JSON.stringify({ phone: env.TIP_NOTIFICATION_PHONE, message })
+        });
+        if (!sms.ok) console.error('Booking alert failed', sms.status);
+      } catch (error) {
+        console.error('Booking alert failed', error);
+      }
+    } else {
+      console.error('Booking alert credentials are not configured');
+    }
 
     return corsJson({ ok: true, id: invoice.id });
 }
