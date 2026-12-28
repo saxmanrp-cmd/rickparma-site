@@ -43,6 +43,7 @@
   }
 
   window.PayHubPasskeys = {
+    login,
     async session() {
       try { const r = await fetch(endpoint, { credentials: 'same-origin', cache: 'no-store' }); return r.ok && (await r.json()).authenticated; }
       catch (_) { return false; }

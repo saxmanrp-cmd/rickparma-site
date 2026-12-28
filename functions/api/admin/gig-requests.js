@@ -1,4 +1,5 @@
 import { isPayHubAdmin } from './passkey.js';
+import { isGigReader } from '../../../lib/gig-reader-session.js';
 const PROXY='https://rickparma-jsonbin-proxy.saxmanrp.workers.dev';
 const text=(v,max=300)=>String(v??'').trim().slice(0,max);
 const normalize=v=>text(v).normalize('NFKD').toLowerCase().replace(/\s+/g,' ');
@@ -58,7 +59,7 @@ export async function buildGigFeed(env,now=Date.now()){
     limited:(rows.results||[]).length===500};
 }
 export async function onRequestGet({request,env}){
-  if(!await isPayHubAdmin(request,env))return json({error:'Sign in with your existing Pay Hub account.'},401);
+  if(!await isPayHubAdmin(request,env) && !await isGigReader(request,env))return json({error:'Sign in with your existing Pay Hub account.'},401);
   try{if(!env.PAYMENT_DB)throw new Error('Request records unavailable');return json(await buildGigFeed(env))}
   catch(error){console.error('GIG request feed unavailable',error?.message);return json({error:'Could not refresh Song Requests. Existing playback is unaffected.'},503)}
 }
