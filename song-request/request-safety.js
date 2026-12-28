@@ -71,14 +71,14 @@
     };
 
     try{
-      if(typeof smsRequestsEnabled === 'undefined' || smsRequestsEnabled){
-        const response = await fetch('/api/song-free-alert', {
-          method:'POST',
-          headers:{'content-type':'application/json'},
-          body:JSON.stringify({token:freeSpinToken,songId:id,name:enteredName})
-        });
-        if(!response.ok) throw new Error('Free request alert failed');
-      }
+      // Server acceptance is required even with texts muted. The existing
+      // backend validates the one-use claim and independently honors SMS mute.
+      const response = await fetch('/api/song-free-alert', {
+        method:'POST',
+        headers:{'content-type':'application/json'},
+        body:JSON.stringify({token:freeSpinToken,songId:id,name:enteredName})
+      });
+      if(!response.ok) throw new Error('Free request could not be accepted');
       rememberSubmitted(id);
       if(typeof markRequested === 'function') await markRequested(id);
       if(typeof logSongRequest === 'function') await logSongRequest(entry);
