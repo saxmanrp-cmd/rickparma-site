@@ -1,0 +1,11 @@
+# GIG Song Requests preview feed
+
+Adds authenticated read-only GET /api/admin/gig-requests using the existing Pay Hub bearer/session check. The native preview is prepared separately in gig-player; this change has not been deployed. Richard asked to try the app before changing the live guest flow. Keep this review unmerged until that preview is reviewed.
+
+The adapter reads existing manager catalog/settings, request log, payment intents and consumed free claims. It creates no counters, payment handling, SMS, catalog or claim writes. Paid acceptance requires PAID plus supported provider and provider-payment ID. Pending/failed/unverified statuses stay visible but cannot enter the app queue. Native stable delivery IDs prevent repeat insertion. Existing web request IDs are preserved.
+
+Legacy FREE entries are correlated to exact catalog songs and consumed server claims within five minutes, nearest first and at most once per claim per response. Raw claim tokens are never returned. This is a conservative compatibility projection, not a durable accepted-event stream. The browser log is capped and can lose concurrent writes; 500 recent payments/claims are read. Long offline gaps may exceed the feed window. A durable server acceptance reference remains future work.
+
+Known existing guest issue: request-safety.js calls /api/song-free-alert only inside the SMS-enabled branch. Muted FREE requests can lack a server claim and appear UNVERIFIED here. Review separately a guest fix that always calls the acceptance endpoint, allowing the existing backend to decide whether to send SMS. No guest file is changed by this PR. Do not enable full live automation until the limitation is addressed or accepted.
+
+Validation: node --test tests/gig-requests.test.mjs tests/song-request-modes.test.mjs tests/song-request-dinner.test.mjs tests/dj-checkout.test.mjs tests/pay-manager-completed.test.mjs tests/pay-manager-display.test.mjs — 18 passed. New tests include unauthorized access, no service writes, verified paid/BOGO/DJ projection, incomplete payment exclusion, free claims and replay, and the actual existing tenth-device/four-verified-payment spin rules. All use fixtures/in-memory SQLite. No live request, charge or alert was sent.
