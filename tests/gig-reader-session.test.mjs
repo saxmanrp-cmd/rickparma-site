@@ -64,3 +64,20 @@ test('browser reuses the existing passkey flow and returns only a code and state
  vm.runInNewContext(source,{URL,location,document:{getElementById:id=>id==='connect'?button:status},window:{PublicKeyCredential:{}},navigator:{credentials:{}},PayHubPasskeys:{session:async()=>false,login:async()=>{logins++}},fetch:async(url,options)=>{assert.equal(url,'/api/admin/gig-connect');assert.equal(options.credentials,'same-origin');assert.deepEqual(JSON.parse(options.body),{challenge});return Response.json({code})}});
  assert.equal(button.disabled,false);await clicked();assert.equal(logins,1);assert.equal(callback.protocol,'gigpersonal-auth:');assert.equal(callback.host,'payhub');assert.equal(callback.pathname,'/connected');assert.deepEqual([...callback.searchParams.keys()],['code','state']);assert.equal(callback.searchParams.get('state'),state);
 });
+
+test('a temporary reader-session database failure is retryable and does not falsely expire the sign-in',async()=>{
+ const token='gigr_'+'t'.repeat(43),request=new Request(base+'/api/admin/gig-requests',{headers:{authorization:'Bearer '+token}});
+ const broken={PAYMENT_DB:{prepare(){throw new Error('fixture temporary store failure')}}};
+ await assert.rejects(()=>isGigReader(request,broken));
+ const original=console.error;console.error=()=>{};
+ try{
+  const response=await feed({env:broken,request});assert.equal(response.status,503);assert.equal(response.headers.get('cache-control'),'no-store');
+  assert.ok(!(await response.text()).includes(token));
+  const unavailable=await feed({env:{},request});assert.equal(unavailable.status,503);
+ }finally{console.error=original}
+ const {sql,db}=database();const code=await issueReaderCode(db,await digest(verifier));
+ const session=await exchangeReaderCode(db,code.code,verifier);
+ assert.equal(await isGigReader(new Request(base,{headers:{authorization:'Bearer '+session.token}}),{PAYMENT_DB:db}),true);
+ const expired=new Request(base+'/api/admin/gig-requests',{headers:{authorization:'Bearer '+token}});
+ assert.equal((await feed({env:{PAYMENT_DB:db},request:expired})).status,401);sql.close();
+});

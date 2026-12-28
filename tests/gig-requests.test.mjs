@@ -60,3 +60,22 @@ test('real existing spin implementation gives nine first-device BOGOs, tenth FRE
   globalThis.fetch=async()=>Response.json({record:settings({songRequestLive:false})});assert.equal((await spin({request:request(device()),env:{PAYMENT_DB:db}})).status,403);
  }finally{globalThis.fetch=original;sql.close()}
 });
+
+test('large legacy catalog matching stays linear while preserving verified paid and BOGO versions',async()=>{
+ const {sql,db}=database(),originalFetch=globalThis.fetch,originalNormalize=String.prototype.normalize;
+ const catalog=Array.from({length:300},(_,i)=>({id:'s'+i,t:'Original catalog choice '+i,a:'Fixture artist '+i}));
+ for(let i=0;i<500;i++){
+  const first=catalog[299-i%100],second=catalog[i%100];
+  insert(sql,{id:'load-'+i,metadata:{song:first.t+' - '+first.a+(i%3===0?' + BOGO: '+second.t+' - '+second.a:'')},payment:'fixture-payment-'+i});
+ }
+ globalThis.fetch=async url=>Response.json({record:url.endsWith('/songs')?settings({songs:catalog}):{requests:[]}});
+ let normalizationCalls=0;String.prototype.normalize=function(...args){normalizationCalls++;return originalNormalize.apply(this,args)};
+ const start=performance.now();
+ try{
+  const feed=await buildGigFeed({PAYMENT_DB:db},Date.parse('2026-12-28T00:00:00Z'));
+  assert.equal(feed.requests.length,500);assert.equal(feed.catalog.length,300);assert.equal(feed.limited,true);
+  for(const event of feed.requests){const i=Number(event.id.slice('rload-'.length));assert.equal(event.verified,true);assert.equal(event.songs[0].catalogID,'s'+(299-i%100));if(i%3===0)assert.equal(event.songs[1].catalogID,'s'+(i%100))}
+  assert.ok(normalizationCalls<3000,'Catalog normalization must not repeat for every candidate of every request');
+  console.log('GIG FEED LOAD BENCHMARK',JSON.stringify({catalog:300,requests:500,normalizationCalls,milliseconds:performance.now()-start}));
+ }finally{String.prototype.normalize=originalNormalize;globalThis.fetch=originalFetch;sql.close()}
+});
