@@ -79,3 +79,25 @@ test('large legacy catalog matching stays linear while preserving verified paid 
   console.log('GIG FEED LOAD BENCHMARK',JSON.stringify({catalog:300,requests:500,normalizationCalls,milliseconds:performance.now()-start}));
  }finally{String.prototype.normalize=originalNormalize;globalThis.fetch=originalFetch;sql.close()}
 });
+
+
+test('exact live BOGO and paid DJ retain IDs; only existing log membership is active; labels never verify payments',async()=>{
+ const {sql,db}=database(),original=globalThis.fetch;
+ const id='e6fd2cb5-3590-498d-ba81-804b71635d61',time=new Date(1798513932314).toISOString();
+ const catalog=[{id:'s34',t:'Bust a Move',a:'Young MC'},{id:'s1',t:'24K Magic',a:'Bruno Mars'}];
+ insert(sql,{id,time,metadata:{requestType:'performance',songRequestId:'s34,s1',song:'Bust a Move - Young MC + BOGO: 24K Magic - Bruno Mars'}});
+ insert(sql,{id:'historical-paid',time});
+ insert(sql,{id:'live-dj',time,metadata:{requestType:'dj',djSong:'Guest DJ choice',djArtist:'Guest artist'}});
+ insert(sql,{id:'unverified-live',time,provider:null,payment:null});
+ const live=[{id:'r'+id,outcome:'PAID',song:'Bust a Move - Young MC + BOGO: 24K Magic - Bruno Mars',name:'',ts:1798513932314},{id:'rlive-dj',outcome:'PAID'},{id:'runverified-live',outcome:'PAID'}];
+ const methods=[];globalThis.fetch=async(url,options={})=>{methods.push(options.method||'GET');return Response.json({record:url.endsWith('/songs')?settings({songs:catalog,songRequestLive:false}):{requests:live}})};
+ try {
+  const feed=await buildGigFeed({PAYMENT_DB:db},1798513933314);
+  const bogo=feed.requests.find(r=>r.id==='r'+id);assert.equal(bogo.deliveryID,'paid:'+id);assert.equal(bogo.active,true);assert.equal(bogo.verified,true);assert.equal(bogo.status,'PAID');assert.equal(bogo.kind,'BOGO');
+  assert.deepEqual(bogo.songs,[{catalogID:'s34',title:'Bust a Move',artist:'Young MC'},{catalogID:'s1',title:'24K Magic',artist:'Bruno Mars'}]);
+  assert.equal(feed.requests.find(r=>r.id==='rhistorical-paid').active,false);
+  assert.equal(feed.requests.find(r=>r.id==='rlive-dj').active,true);assert.equal(feed.requests.find(r=>r.id==='rlive-dj').requestType,'dj');
+  const fake=feed.requests.find(r=>r.id==='runverified-live');assert.equal(fake.active,true);assert.equal(fake.verified,false);assert.equal(fake.status,'UNVERIFIED');
+  const again=await buildGigFeed({PAYMENT_DB:db},1798513933314);assert.equal(again.requests.find(r=>r.id===bogo.id).deliveryID,bogo.deliveryID);assert.ok(methods.every(m=>m==='GET'));
+ }finally{globalThis.fetch=original;sql.close()}
+});
