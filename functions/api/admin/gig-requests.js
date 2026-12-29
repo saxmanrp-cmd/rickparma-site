@@ -31,12 +31,13 @@ export async function buildGigFeed(env,now=Date.now()){
   const [settings,log]=await Promise.all([proxy('/songs'),proxy('/song-requests-log')]);
   const catalog=Array.isArray(settings.songs)?settings.songs.filter(s=>s&&typeof s==='object'):[];
   const index=catalogIndex(catalog);
+  const activeIDs=new Set((Array.isArray(log.requests)?log.requests:[]).filter(r=>r&&text(r.id,150)).map(r=>text(r.id,150)));
   const rows=await env.PAYMENT_DB.prepare(`SELECT id,status,metadata_json,description,customer_name,created_at,paid_at,provider,provider_payment_id,fulfillment_status
     FROM payment_intents WHERE type='song_request' ORDER BY created_at DESC LIMIT 500`).all();
   const events=(rows.results||[]).map(row=>{
     const m=parse(row.metadata_json),songs=songsFor(row,m,index);
     const verified=row.status==='PAID'&&['square','paypal'].includes(row.provider)&&Boolean(text(row.provider_payment_id));
-    return {id:'r'+row.id,deliveryID:'paid:'+row.id,name:text(row.customer_name,100),requestType:m.requestType==='dj'?'dj':'performance',
+    return {active:activeIDs.has('r'+row.id),id:'r'+row.id,deliveryID:'paid:'+row.id,name:text(row.customer_name,100),requestType:m.requestType==='dj'?'dj':'performance',
       kind:songs.length>1?'BOGO':'PAID',status:row.status==='PAID'&&!verified?'UNVERIFIED':row.status,verified,
       songs,ts:Date.parse(row.paid_at||row.created_at)||0,requestURL:m.requestType==='dj'?text(m.requestLink,1000):'',
       fulfillmentStatus:text(row.fulfillment_status,40)};
@@ -63,7 +64,7 @@ export async function buildGigFeed(env,now=Date.now()){
     if(!text(record.id,150))continue;
     const digest=claim?new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(claim.token))):null;
     const deliveryID=claim?'free:'+Array.from(digest,b=>b.toString(16).padStart(2,'0')).join(''):'unverified:'+text(record.id,150);
-    events.push({id:text(record.id,150),deliveryID,name:text(record.name,100),requestType:'performance',kind:'FREE',status:claim?'FREE':'UNVERIFIED',verified:Boolean(claim),
+    events.push({active:true,id:text(record.id,150),deliveryID,name:text(record.name,100),requestType:'performance',kind:'FREE',status:claim?'FREE':'UNVERIFIED',verified:Boolean(claim),
       songs:[{catalogID:song?text(song.id,100):null,title:text(song?.t||record.song),artist:text(song?.a||record.artist)}],ts,requestURL:'',fulfillmentStatus:''});
   }
   const clean=events.filter(e=>e.id&&e.ts>0&&e.ts<=now+60000);
