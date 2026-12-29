@@ -17,13 +17,13 @@ function fixture() {
   );`);
   sql.prepare(`INSERT INTO payment_intents
     (id,type,status,amount_cents,currency,title,description,created_at,metadata_json)
-    VALUES ('intent-1','test','OPEN',500,'USD','Test','Song','2026-12-28T00:00:00Z','{}')`).run();
+    VALUES ('12345678-1234-4234-8234-123456789abc','test','OPEN',500,'USD','Test','Song','2026-12-28T00:00:00Z','{}')`).run();
   const env = { SQUARE_ACCESS_TOKEN:'test', SQUARE_LOCATION_ID:'location-1', SQUARE_ENV:'sandbox',
     PAYMENT_DB:{ prepare(query){ return {bind(...values){ const statement=sql.prepare(query); return {
       async run(){return statement.run(...values);}, async first(){return statement.get(...values);}
     }; }}; }} };
   const pay = sourceId => onRequest({env, request:new Request('https://rickparma.com/api/square/pay',
-    {method:'POST',body:JSON.stringify({intentId:'intent-1',sourceId})})});
+    {method:'POST',body:JSON.stringify({intentId:'12345678-1234-4234-8234-123456789abc',sourceId})})});
   return {sql,env,pay};
 }
 
@@ -54,7 +54,7 @@ test('a completed Square payment for the open intent is reconciled before anothe
   const originalFetch=globalThis.fetch;
   globalThis.fetch=async (_url,options={}) => {
     if(options.method === 'POST') { posts++; throw new Error('Duplicate charge'); }
-    return Response.json({payments:[{id:'payment-1',reference_id:'intent-1',location_id:'location-1',
+    return Response.json({payments:[{id:'payment-1',reference_id:'12345678-1234-4234-8234-123456789abc',location_id:'location-1',
       total_money:{amount:500,currency:'USD'},status:'COMPLETED'}]});
   };
   try {
@@ -62,7 +62,7 @@ test('a completed Square payment for the open intent is reconciled before anothe
     assert.equal(result.status,200);
     assert.equal((await result.json()).alreadyPaid,true);
     assert.equal(posts,0);
-    assert.equal(sql.prepare(`SELECT status FROM payment_intents WHERE id='intent-1'`).get().status,'PAID');
+    assert.equal(sql.prepare(`SELECT status FROM payment_intents WHERE id='12345678-1234-4234-8234-123456789abc'`).get().status,'PAID');
   } finally {globalThis.fetch=originalFetch;sql.close();}
 });
 
@@ -72,7 +72,7 @@ test('uncertain earlier payment blocks a new charge', async () => {
   const originalFetch=globalThis.fetch;
   globalThis.fetch=async (_url,options={}) => {
     if(options.method === 'POST') posts++;
-    return Response.json({payments:[{id:'pending-1',reference_id:'intent-1',location_id:'location-1',
+    return Response.json({payments:[{id:'pending-1',reference_id:'12345678-1234-4234-8234-123456789abc',location_id:'location-1',
       total_money:{amount:500,currency:'USD'},status:'PENDING'}]});
   };
   try {
