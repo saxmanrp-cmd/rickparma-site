@@ -1034,9 +1034,9 @@ async function squareAttemptKey(intentId, sourceId) {
   // The payment token is unique to this attempt. Repeating that same token
   // keeps the same key; a newly tokenized card/wallet gets a different key.
   const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(sourceId));
-  const suffix = Array.from(new Uint8Array(bytes)).slice(0, 12)
+  const suffix = Array.from(new Uint8Array(bytes)).slice(0, 5)
     .map(byte => byte.toString(16).padStart(2, '0')).join('');
-  return `intent-${intentId}-${suffix}`;
+  return `p-${intentId.replaceAll('-', '')}-${suffix}`;
 }
 
 async function createSquarePayment(request, env) {
