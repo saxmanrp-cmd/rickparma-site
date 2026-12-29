@@ -1001,6 +1001,44 @@ export async function signInvoice(request, env, fetcher = fetch) {
 
 // --- Square --------------------------------------------------------------
 
+async function squarePaymentForIntent(env, intent) {
+  // A successful Square response can precede our D1 update. Check Square
+  // before accepting another token so a retry does not create a second charge.
+  const query = new URLSearchParams({
+    begin_time: intent.createdAt,
+    location_id: env.SQUARE_LOCATION_ID,
+    total: String(intent.amountCents),
+    limit: '100'
+  });
+  for (let page = 0; page < 5; page++) {
+    const response = await fetch(`${squareBase(env)}/v2/payments?${query}`, {
+      headers: {
+        authorization: `Bearer ${env.SQUARE_ACCESS_TOKEN}`,
+        'square-version': env.SQUARE_API_VERSION || '2026-07-15'
+      }
+    });
+    if (!response.ok) throw new Error('Unable to verify earlier Square payments. Please try again later.');
+    const data = await response.json();
+    const payment = (data.payments || []).find(item =>
+      item.reference_id === intent.id && item.location_id === env.SQUARE_LOCATION_ID &&
+      item.total_money?.amount === intent.amountCents && item.total_money?.currency === intent.currency &&
+      ['COMPLETED', 'APPROVED', 'PENDING'].includes(item.status));
+    if (payment) return payment;
+    if (!data.cursor) return null;
+    query.set('cursor', data.cursor);
+  }
+  throw new Error('Unable to finish checking earlier Square payments. Please try again later.');
+}
+
+async function squareAttemptKey(intentId, sourceId) {
+  // The payment token is unique to this attempt. Repeating that same token
+  // keeps the same key; a newly tokenized card/wallet gets a different key.
+  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(sourceId));
+  const suffix = Array.from(new Uint8Array(bytes)).slice(0, 12)
+    .map(byte => byte.toString(16).padStart(2, '0')).join('');
+  return `intent-${intentId}-${suffix}`;
+}
+
 async function createSquarePayment(request, env) {
   const body = await request.json();
   const intentId = safeString(body.intentId, 100);
@@ -1014,9 +1052,20 @@ async function createSquarePayment(request, env) {
   }
   if (intent.status !== "OPEN") return json({ error: "Payment intent is not payable." }, 409);
 
+  // The previous attempt may have reached Square even if our local update or
+  // response failed. Reconcile it before creating another payment attempt.
+  let previous;
+  try { previous = await squarePaymentForIntent(env, intent); }
+  catch (error) { return json({ error: error.message }, 503); }
+  if (previous?.status === 'COMPLETED') {
+    await markIntentPaid(env, { intentId: intent.id, provider: 'square', paymentId: previous.id });
+    return json({ ok: true, alreadyPaid: true, paymentId: previous.id, status: 'COMPLETED' });
+  }
+  if (previous) return json({ error: 'A previous payment is still processing. Please wait before trying again.' }, 409);
+
   const payload = {
     source_id: sourceId,
-    idempotency_key: `intent-${intent.id}`,
+    idempotency_key: await squareAttemptKey(intent.id, sourceId),
     amount_money: { amount: intent.amountCents, currency: intent.currency },
     location_id: env.SQUARE_LOCATION_ID,
     autocomplete: true,
