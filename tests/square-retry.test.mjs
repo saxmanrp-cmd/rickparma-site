@@ -44,6 +44,7 @@ test('new payment tokens get distinct Square keys while a repeated token keeps i
     assert.equal((await pay('second-token')).status,400);
     assert.equal(keys[0],keys[1]);
     assert.notEqual(keys[0],keys[2]);
+    assert.ok(keys.every(key => key.length <= 45));
   } finally {globalThis.fetch=originalFetch;sql.close();}
 });
 
