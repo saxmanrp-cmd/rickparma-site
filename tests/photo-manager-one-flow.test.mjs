@@ -113,7 +113,7 @@ test('editing writes PATCH to the original event instead of creating a duplicate
 
 test('website keeps previous dates when a reusable flyer gets its first event ID', () => {
   const site = fs.readFileSync(new URL('../index.html',import.meta.url),'utf8');
-  const section = site.slice(site.indexOf('    function buildFlyerMap(flyers) {'), site.indexOf('    function fetchEvents()'));
+  const section = site.slice(site.indexOf('    function venueFlyerKey('), site.indexOf('    function fetchEvents()'));
   const context = vm.createContext({});
   vm.runInContext(section,context);
   const map = context.buildFlyerMap([{src:'westgate.mp4',eventIds:['show-new'],dates:['2026-11-01']}]);
