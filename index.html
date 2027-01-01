@@ -987,25 +987,41 @@
         .catch(function() { return []; });
     }
 
+    function venueFlyerKey(value) {
+      return String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    }
     function buildFlyerMap(flyers) {
-      var map = {};
+      var map = { venueFlyers: [] };
       (flyers || []).forEach(function(f) {
+        if (!f || !f.src) return;
         if (Array.isArray(f.eventIds) && f.eventIds.length) {
           f.eventIds.forEach(function(eventId) {
             if (!map['event:' + eventId]) map['event:' + eventId] = f.src;
           });
         }
-        // Keep legacy date mappings even after this reusable flyer gets its
-        // first event ID. Event-specific links still take priority.
+        // Keep legacy date mappings even after reusable flyers acquire event IDs.
         (f.dates || []).forEach(function(dateKey) {
           if (!map['date:' + dateKey]) map['date:' + dateKey] = f.src;
         });
+        // A generic undated venue flyer can be reused whenever the venue appears
+        // again in Google Calendar. Only uniquely matching names are auto-linked.
+        var key = venueFlyerKey(f.name);
+        if (key.length >= 5 && (f.dates || []).length >= 2) {
+          map.venueFlyers.push({ key: key, src: f.src });
+        }
       });
       return map;
     }
 
     function flyerForEvent(flyerMap, event) {
-      return flyerMap['event:' + event.id] || flyerMap['date:' + fmtDateKey(event.start)] || '';
+      var explicit = flyerMap['event:' + event.id];
+      if (explicit) return explicit;
+      var title = venueFlyerKey(event.title);
+      var matches = (flyerMap.venueFlyers || []).filter(function(f) {
+        return title === f.key || title.indexOf(f.key) === 0;
+      });
+      if (matches.length === 1) return matches[0].src;
+      return flyerMap['date:' + fmtDateKey(event.start)] || '';
     }
 
     function fetchEvents() {
