@@ -532,7 +532,8 @@
   async function refreshCalendarDates() {
     var select = document.getElementById("calendar-copy-source");
     var keepId = select && select.value !== "" ? copyCalendarEvents[Number(select.value)]?.id : "";
-    try { calendarEvents = await listCalendarEvents(new Date().toISOString(), "", 25); }
+    // Include the full upcoming season, not just the first 25 dates.
+    try { calendarEvents = await listCalendarEvents(new Date().toISOString(), "", 500); }
     catch(e) { calendarEvents = []; }
     renderDatePicker();
     renderCalendarMonthOptions();
@@ -1017,7 +1018,8 @@
       el.innerHTML = '<span class="date-chip-empty">No upcoming shows on the calendar.</span>';
       return;
     }
-    el.innerHTML = calendarEvents.map(function(ev) {
+    var checkedCount = calendarEvents.filter(function(ev) { return selectedEventIds.indexOf(ev.id) !== -1; }).length;
+    el.innerHTML = '<span class="date-chip-empty">' + checkedCount + ' selected · ' + calendarEvents.length + ' upcoming shows</span>' + calendarEvents.map(function(ev) {
       var sel = selectedEventIds.indexOf(ev.id) !== -1;
       return '<span class="date-chip' + (sel ? " selected" : "") + '" onclick="toggleDateChip(\'' + ev.id.replace(/'/g, "\\'") + '\')">' + escapeCalendarText(ev.label) + "</span>";
     }).join("");
@@ -1374,9 +1376,20 @@
    document.getElementById("btnSave").textContent = "Save Flyer Only";
     closeCalendarForm();
     render();
-    if (await save() && GH_TOKEN) {
-      try { await pushFlyersJson(); showConfirm("✓ Flyer saved and published.",false); }
-      catch(e) { showConfirm("Flyer saved; tap Push to Website to retry publishing.",true); }
+    var saved = await save();
+    if (!saved) {
+      showConfirm("Flyer changes could not sync to Photo Manager. Check your connection and retry.",true);
+    } else if (!GH_TOKEN) {
+      document.getElementById("manager-settings").open = true;
+      showConfirm("Flyer saved in Photo Manager but NOT on the website. Reconnect GitHub in Settings, then tap Push to Website.",true);
+    } else {
+      try {
+        await pushFlyersJson();
+        showConfirm("✓ Flyer saved and published to the website.",false);
+      } catch(e) {
+        showConfirm("Flyer saved in Photo Manager but website publishing failed: " +
+          (e.message || "Unknown error") + ". Tap Push to Website to retry.",true);
+      }
     }
   }
   // ── Full image/video overlay ────────────────────────────────
